@@ -1,7 +1,10 @@
 """notion-bookmarks: a one-file web form that saves URLs to a Notion database."""
 import html
+import ipaddress
 import json
 import os
+import re
+import socket
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -30,9 +33,37 @@ def notion(method, path, body=None):
             raise RuntimeError(f"Notion {e.code}: {json.load(e).get('message', '')}") from None
 
 
-def properties(url):
+def fetch(url):
+    """The one call to the bookmarked page: (content type, first 256 KB). Tests replace this."""
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; notion-bookmarks)"})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        return r.headers.get("Content-Type", ""), r.read(256 * 1024)
+
+
+def public(host):
+    """SSRF guard: only fetch hosts whose every address is on the public internet."""
+    try:
+        return all(ipaddress.ip_address(a[4][0]).is_global for a in socket.getaddrinfo(host, None))
+    except (OSError, ValueError):
+        return False
+
+
+def page_title(url):
+    """The page's <title> as plain text, or the URL. No model ever reads it."""
+    try:
+        if public(urllib.parse.urlsplit(url).hostname):
+            ctype, body = fetch(url)
+            m = re.search(rb"<title[^>]*>(.*?)</title>", body, re.I | re.S) if "html" in ctype else None
+            title = " ".join(html.unescape(m[1].decode("utf-8", "replace")).split())[:200] if m else ""
+            return title or url
+    except Exception:
+        pass
+    return url
+
+
+def properties(url, title):
     """The only place a bookmark row is built."""
-    return {"Name": {"title": [{"text": {"content": url}}]}, "URL": {"url": url}}
+    return {"Name": {"title": [{"text": {"content": title}}]}, "URL": {"url": url}}
 
 
 def normalize(url):
@@ -56,7 +87,7 @@ def save(raw):
     if found:
         return "⚠️ Already bookmarked on {} → {}".format(found[0]["created_time"][:10], link(found[0], "open in Notion"))
     page = notion("POST", "/v1/pages", {
-        "parent": {"type": "data_source_id", "data_source_id": ds}, "properties": properties(url)})
+        "parent": {"type": "data_source_id", "data_source_id": ds}, "properties": properties(url, page_title(url))})
     return "Saved ✓ " + link(page, "open in Notion")
 
 

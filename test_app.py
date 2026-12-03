@@ -29,7 +29,9 @@ class FakeNotion:
 class AppTest(unittest.TestCase):
     def setUp(self):
         self.notion = FakeNotion()
-        self.orig_notion, app.notion = app.notion, self.notion
+        self.fetched, self.page = [], ("text/html; charset=utf-8", b"<html><title>Default</title>")
+        self.orig = app.notion, app.fetch, app.public
+        app.notion, app.fetch, app.public = self.notion, self.fake_fetch, lambda host: True
         self.server = app.make_server(0)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.base = f"http://127.0.0.1:{self.server.server_address[1]}"
@@ -37,7 +39,16 @@ class AppTest(unittest.TestCase):
     def tearDown(self):
         self.server.shutdown()
         self.server.server_close()
-        app.notion = self.orig_notion
+        app.notion, app.fetch, app.public = self.orig
+
+    def fake_fetch(self, url):
+        self.fetched.append(url)
+        if isinstance(self.page, Exception):
+            raise self.page
+        return self.page
+
+    def names(self):
+        return [p["properties"]["Name"]["title"][0]["text"]["content"] for p in self.notion.pages]
 
     def post(self, url):
         data = urllib.parse.urlencode({"url": url}).encode()
@@ -92,6 +103,42 @@ class AppTest(unittest.TestCase):
         status, body = self.post("https://example.com/old/")
         self.assertIn("Already bookmarked on 2026-04-20", body)
         self.assertEqual(len(self.notion.pages), 1)
+
+    def test_title_is_unescaped_and_tidied(self):
+        self.page = ("text/html", b"<head><TITLE data-x=1>\n  A &amp; B \xe2\x80\x94 Blog\n</TITLE><title>2nd</title>")
+        self.post("https://example.com/post")
+        self.assertEqual(self.names(), ["A & B — Blog"])
+
+    def test_long_title_is_truncated(self):
+        self.page = ("text/html", b"<title>" + b"x" * 500 + b"</title>")
+        self.post("https://example.com/post")
+        self.assertEqual(len(self.names()[0]), 200)
+
+    def test_title_falls_back_to_url(self):
+        cases = {"no title": ("text/html", b"<h1>hi</h1>"), "empty title": ("text/html", b"<title> </title>"),
+                 "pdf": ("application/pdf", b"%PDF <title>no</title>"),
+                 "error": OSError("refused"), "timeout": TimeoutError("timed out")}
+        for i, (case, page) in enumerate(cases.items()):
+            with self.subTest(case):
+                self.page = page
+                status, _ = self.post(f"https://example.com/{i}")
+                self.assertEqual(status, 200)
+                self.assertEqual(self.names()[-1], f"https://example.com/{i}")
+
+    def test_private_hosts_are_never_fetched(self):
+        app.public = self.orig[2]
+        for url in ["http://10.0.0.1/x", "http://127.0.0.1:11434/api", "http://localhost/x",
+                    "http://169.254.169.254/latest", "http://100.64.0.1/", "http://[::1]/"]:
+            with self.subTest(url):
+                status, body = self.post(url)
+                self.assertIn("Saved", body)
+        self.assertEqual(self.fetched, [])
+        self.assertTrue(app.public("93.184.215.14"))
+
+    def test_duplicate_is_not_fetched(self):
+        self.post("https://example.com/post")
+        self.post("https://example.com/post#again")
+        self.assertEqual(self.fetched, ["https://example.com/post"])
 
     def test_notion_error_is_shown(self):
         def broken(*args):
