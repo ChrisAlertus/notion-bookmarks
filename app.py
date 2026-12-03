@@ -94,8 +94,9 @@ def save(raw):
 
 
 class Handler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        self.reply(200, "")
+    def do_GET(self):  # ?url=… only prefills the form (bookmarklet); a GET never writes.
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        self.reply(200, "", query.get("url", [""])[0])
 
     def do_POST(self):
         form = urllib.parse.parse_qs(self.rfile.read(int(self.headers.get("Content-Length", 0))).decode())

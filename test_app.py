@@ -144,6 +144,14 @@ class AppTest(unittest.TestCase):
         self.post("https://example.com/post#again")
         self.assertEqual(self.fetched, ["https://example.com/post"])
 
+    def test_get_prefills_form_escaped_and_never_writes(self):
+        payload = 'https://example.com/?q="><script>alert(1)</script>'
+        with urllib.request.urlopen(self.base + "/?" + urllib.parse.urlencode({"url": payload})) as r:
+            body = r.read().decode()
+        self.assertIn('value="https://example.com/?q=&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;"', body)
+        self.assertNotIn("<script>", body)
+        self.assertEqual(self.notion.calls, [])
+
     def test_notion_error_is_shown(self):
         def broken(*args):
             raise RuntimeError("Notion 401: <token> invalid")
