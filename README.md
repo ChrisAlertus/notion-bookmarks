@@ -26,7 +26,21 @@ Make a browser bookmark with this as its URL. Clicking it opens the form prefill
 javascript:location='https://notion-bookmarks.<your-tailnet>.ts.net/?url='+encodeURIComponent(location.href)
 ```
 
-On iOS, a Shortcut that opens the same URL with the shared page's URL does the same job from the share sheet.
+## iOS share sheet (Shortcut)
+
+A share-sheet Shortcut can save the link in one tap: it POSTs to the form directly and shows the result as a notification. The iPhone must be connected to the tailnet (Tailscale app on). The Shortcuts app moves its menus around between iOS versions, so look for these actions by name:
+
+1. Create a new shortcut called **Bookmark**. Turn on **Show in Share Sheet**, receiving **URLs** and **Safari web pages**. If there's no input, have it ask for a URL or use the clipboard.
+2. **Get URLs from Input** (Shortcut Input). This extracts the link when an app shares text.
+3. **Get Contents of URL** set to `https://notion-bookmarks.<your-tailnet>.ts.net/`, method **POST**, request body **Form**, with one field: key `url`, value the URLs from step 2.
+4. **Get Text from Input** (the result of step 3).
+5. **If** the text contains `Saved`, **Show Notification** "Saved to Notion ✓". **Otherwise**, **If** it contains `Already`, **Show Notification** "Already bookmarked". **Otherwise**, **Show Result** (the text, so you see the real error).
+
+Then tap **Share → Bookmark** from Safari or most other apps.
+
+If you'd rather check the URL before saving, replace steps 3–5 with **URL Encode** and **Open URLs** on `https://notion-bookmarks.<your-tailnet>.ts.net/?url=` plus the encoded URL. That opens the prefilled form, like the bookmarklet.
+
+Neither version breaks the rule that a link alone never writes. The Shortcut runs only when you tap it, and it sends the same POST as the Save button.
 
 ## Setup
 
