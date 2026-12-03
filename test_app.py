@@ -1,4 +1,8 @@
+import os
+import subprocess
+import sys
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.parse
@@ -147,6 +151,15 @@ class AppTest(unittest.TestCase):
         status, body = self.post("https://example.com/post")
         self.assertEqual(status, 502)
         self.assertIn("Notion 401: &lt;token&gt; invalid", body)
+
+
+class ShutdownTest(unittest.TestCase):
+    def test_exits_promptly_on_sigterm(self):
+        # As PID 1 in a container, Python ignores SIGTERM unless the app handles it.
+        proc = subprocess.Popen([sys.executable, app.__file__], env={**os.environ, "PORT": "0"})
+        time.sleep(0.5)
+        proc.terminate()
+        self.assertEqual(proc.wait(timeout=3), 0)
 
 
 if __name__ == "__main__":

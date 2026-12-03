@@ -4,7 +4,9 @@ import ipaddress
 import json
 import os
 import re
+import signal
 import socket
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -119,4 +121,5 @@ def make_server(port):
 
 
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # PID 1 in a container ignores SIGTERM otherwise
     make_server(int(os.environ.get("PORT", 8080))).serve_forever()
