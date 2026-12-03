@@ -35,11 +35,29 @@ def properties(url):
     return {"Name": {"title": [{"text": {"content": url}}]}, "URL": {"url": url}}
 
 
-def save(url):
+def normalize(url):
+    """One spelling per page: lowercase scheme/host, no #fragment, tracking params or trailing slash."""
+    p = urllib.parse.urlsplit(url)
+    query = [(k, v) for k, v in urllib.parse.parse_qsl(p.query, keep_blank_values=True)
+             if not k.startswith("utm_") and k not in ("fbclid", "gclid")]
+    return urllib.parse.urlunsplit((p.scheme.lower(), p.netloc.lower(), p.path.rstrip("/"),
+                                    urllib.parse.urlencode(query), ""))
+
+
+def link(page, text):
+    return '<a href="{}">{}</a>'.format(html.escape(page["url"]), text)
+
+
+def save(raw):
+    url, ds = normalize(raw), os.environ.get("NOTION_DATA_SOURCE_ID")
+    # Match the raw spelling too, for rows saved before normalization or by other tools.
+    found = notion("POST", f"/v1/data_sources/{ds}/query", {"page_size": 1, "filter": {"or": [
+        {"property": "URL", "url": {"equals": u}} for u in {url, raw}]}})["results"]
+    if found:
+        return "⚠️ Already bookmarked on {} → {}".format(found[0]["created_time"][:10], link(found[0], "open in Notion"))
     page = notion("POST", "/v1/pages", {
-        "parent": {"type": "data_source_id", "data_source_id": os.environ.get("NOTION_DATA_SOURCE_ID")},
-        "properties": properties(url)})
-    return 'Saved ✓ <a href="{}">open in Notion</a>'.format(html.escape(page["url"]))
+        "parent": {"type": "data_source_id", "data_source_id": ds}, "properties": properties(url)})
+    return "Saved ✓ " + link(page, "open in Notion")
 
 
 class Handler(BaseHTTPRequestHandler):

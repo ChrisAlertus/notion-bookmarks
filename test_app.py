@@ -20,6 +20,9 @@ class FakeNotion:
                     "created_time": "2026-12-03T12:00:00.000Z", "properties": body["properties"]}
             self.pages.append(page)
             return page
+        if path.startswith("/v1/data_sources/") and path.endswith("/query"):
+            wanted = {f["url"]["equals"] for f in body["filter"]["or"]}
+            return {"results": [p for p in self.pages if p["properties"]["URL"]["url"] in wanted]}
         raise AssertionError(f"unexpected Notion call {method} {path}")
 
 
@@ -60,6 +63,35 @@ class AppTest(unittest.TestCase):
                 self.assertEqual(status, 400)
                 self.assertIn("http(s) URL", body)
         self.assertEqual(self.notion.calls, [])
+
+    def test_normalize(self):
+        for raw in ["https://Example.com/post/", "https://example.com/post#comments",
+                    "HTTPS://EXAMPLE.COM/post?utm_source=x&utm_medium=y", "https://example.com/post?fbclid=1&gclid=2"]:
+            self.assertEqual(app.normalize(raw), "https://example.com/post", raw)
+        self.assertEqual(app.normalize("https://example.com/p?id=7&utm_source=x"), "https://example.com/p?id=7")
+        self.assertEqual(app.normalize("https://example.com/"), "https://example.com")
+
+    def test_duplicate_warns_and_does_not_create(self):
+        self.post("https://example.com/post")
+        status, body = self.post("https://EXAMPLE.com/post/?utm_source=feed#top")
+        self.assertEqual(status, 200)
+        self.assertIn("Already bookmarked on 2026-12-03", body)
+        self.assertIn('href="https://notion.so/p0"', body)
+        self.assertEqual(len(self.notion.pages), 1)
+
+    def test_new_url_is_saved_normalized(self):
+        self.post("https://example.com/a?utm_source=x")
+        self.post("https://example.com/b")
+        self.assertEqual([p["properties"]["URL"]["url"] for p in self.notion.pages],
+                         ["https://example.com/a", "https://example.com/b"])
+
+    def test_duplicate_of_unnormalized_older_row(self):
+        # Rows saved by other tools (e.g. Markd) keep their raw URL; an exact re-save must still match.
+        self.notion.pages.append({"id": "old", "url": "https://notion.so/old", "created_time": "2026-04-20T00:00:00.000Z",
+                                  "properties": {"URL": {"url": "https://example.com/old/"}}})
+        status, body = self.post("https://example.com/old/")
+        self.assertIn("Already bookmarked on 2026-04-20", body)
+        self.assertEqual(len(self.notion.pages), 1)
 
     def test_notion_error_is_shown(self):
         def broken(*args):
