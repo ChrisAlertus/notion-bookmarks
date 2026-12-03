@@ -2,6 +2,7 @@
 import html
 import json
 import os
+import urllib.error
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -21,8 +22,12 @@ def notion(method, path, body=None):
         data=json.dumps(body).encode() if body is not None else None,
         headers={"Authorization": "Bearer " + os.environ["NOTION_TOKEN"],
                  "Notion-Version": NOTION_VERSION, "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=10) as r:
-        return json.load(r)
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        with e:
+            raise RuntimeError(f"Notion {e.code}: {json.load(e).get('message', '')}") from None
 
 
 def properties(url):
@@ -44,7 +49,13 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         form = urllib.parse.parse_qs(self.rfile.read(int(self.headers.get("Content-Length", 0))).decode())
         url = form.get("url", [""])[0].strip()
-        self.reply(200, save(url))
+        parts = urllib.parse.urlsplit(url)
+        if parts.scheme not in ("http", "https") or not parts.netloc or len(url) > 2000:
+            return self.reply(400, "Please enter an http(s) URL (up to 2000 characters).", url)
+        try:
+            self.reply(200, save(url))
+        except Exception as e:
+            self.reply(502, "Couldn't save: " + html.escape(str(e)), url)
 
     def reply(self, status, message, url=""):
         body = PAGE.format(message=message, url=html.escape(url)).encode()

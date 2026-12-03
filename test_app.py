@@ -42,7 +42,8 @@ class AppTest(unittest.TestCase):
             with urllib.request.urlopen(self.base + "/", data) as r:
                 return r.status, r.read().decode()
         except urllib.error.HTTPError as e:
-            return e.code, e.read().decode()
+            with e:
+                return e.code, e.read().decode()
 
     def test_post_creates_page(self):
         status, body = self.post("https://example.com/post")
@@ -50,6 +51,23 @@ class AppTest(unittest.TestCase):
         self.assertIn("Saved", body)
         self.assertEqual(len(self.notion.pages), 1)
         self.assertEqual(self.notion.pages[0]["properties"]["URL"], {"url": "https://example.com/post"})
+
+    def test_rejects_bad_urls_without_calling_notion(self):
+        for bad in ["", "   ", "javascript:alert(1)", "not a url", "ftp://example.com/x",
+                    "https://", "https://example.com/" + "a" * 2000]:
+            with self.subTest(bad=bad[:40]):
+                status, body = self.post(bad)
+                self.assertEqual(status, 400)
+                self.assertIn("http(s) URL", body)
+        self.assertEqual(self.notion.calls, [])
+
+    def test_notion_error_is_shown(self):
+        def broken(*args):
+            raise RuntimeError("Notion 401: <token> invalid")
+        app.notion = broken
+        status, body = self.post("https://example.com/post")
+        self.assertEqual(status, 502)
+        self.assertIn("Notion 401: &lt;token&gt; invalid", body)
 
 
 if __name__ == "__main__":
