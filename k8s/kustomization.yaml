@@ -1,0 +1,11 @@
+namespace: bookmarks
+resources: [app.yaml]
+# app.py becomes a ConfigMap; its hash suffix rolls the pod when the code changes.
+# deploy.sh copies app.py next to this file on the node, so the path is local there.
+configMapGenerator:
+  - name: app
+    files: [app.py]
+# Chainguard's free tier only publishes `latest`, so pin the index digest (amd64 + arm64).
+images:
+  - name: cgr.dev/chainguard/python
+    digest: sha256:ef6eef15e1808d37277091a68a08bab6ef56c3b505899b9a58d50300d948c0ee

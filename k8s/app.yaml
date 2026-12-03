@@ -1,0 +1,47 @@
+apiVersion: v1
+kind: Namespace
+metadata: { name: bookmarks }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: app }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: notion-bookmarks } }
+  template:
+    metadata: { labels: { app: notion-bookmarks } }
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: app
+          image: cgr.dev/chainguard/python  # digest pinned in kustomization.yaml
+          args: ["-u", "/app/app.py"]
+          envFrom: [{ secretRef: { name: notion } }]  # NOTION_TOKEN, NOTION_DATA_SOURCE_ID
+          ports: [{ containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /, port: 8080 } }
+          resources:
+            requests: { memory: 16Mi, cpu: 10m }
+            limits: { memory: 64Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts: [{ name: app, mountPath: /app }]
+      volumes: [{ name: app, configMap: { name: app } }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: app }
+spec:
+  selector: { app: notion-bookmarks }
+  ports: [{ port: 8080 }]
+---
+# Tailnet-only HTTPS at https://notion-bookmarks.<tailnet>.ts.net via the Tailscale operator.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata: { name: app }
+spec:
+  ingressClassName: tailscale
+  defaultBackend: { service: { name: app, port: { number: 8080 } } }
+  tls: [{ hosts: [notion-bookmarks] }]
